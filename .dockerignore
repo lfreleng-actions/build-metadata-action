@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Linux Foundation
+
+# The build reads the Go module and nothing else
+*
+!go.mod
+!go.sum
+!cmd
+!internal

@@ -1161,6 +1161,31 @@ Tests run in parallel using GitHub Actions matrix strategy for speed.
 ./build-metadata --path /path/to/project --output-format summary
 ```
 
+### Container Image
+
+Each change to the binary that reaches `main` publishes it as a
+container image, named by the commit that built it:
+
+```text
+ghcr.io/lfreleng-actions/build-metadata-action:sha-<commit>
+```
+
+The image holds the statically linked binary at `/build-metadata`, for
+`linux/amd64` and `linux/arm64`, and nothing else: no shell, no git and
+no CA certificates. It carries the binary to a runner, which copies it
+out and runs it there. `.github/workflows/image.yaml` builds the image
+on every pull request that touches the binary, publishes it from `main`
+and attaches a build provenance attestation:
+
+```bash
+gh attestation verify \
+  oci://ghcr.io/lfreleng-actions/build-metadata-action@sha256:<digest> \
+  --repo lfreleng-actions/build-metadata-action
+```
+
+The action does not fetch the image yet: `action.yaml` still compiles
+the binary on each call.
+
 ## Contributing
 
 Contributions are welcome! Please see our contributing guidelines and code of conduct.
