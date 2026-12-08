@@ -297,7 +297,10 @@ outputs:
 
   # Language-Specific Outputs (Python)
   python_package_name:
-    description: "Python package name"
+    description: >-
+      Project name as the file names of its wheels and source
+      distributions spell it: lower case, with each run of dashes,
+      underscores and dots replaced by one underscore
     value: ${{ steps.extract.outputs.python_package_name }}
 
   python_requires_python:
@@ -408,7 +411,7 @@ outputs:
     value: ${{ steps.extract.outputs.python_eol_versions_present }}
 
   python_project_match_package:
-    description: "Whether Python project name matches package name"
+    description: "Whether project_name equals python_package_name"
     value: ${{ steps.extract.outputs.python_project_match_package }}
 
   # Common Comparison Outputs

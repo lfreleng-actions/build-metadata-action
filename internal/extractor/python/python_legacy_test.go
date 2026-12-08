@@ -847,7 +847,7 @@ func TestLegacy_PoetryDependenciesPython(t *testing.T) {
 		"poetry-derived matrices must not be flagged as fallback guesses")
 	assert.Equal(t, "poetry-only", metadata.Name,
 		"project name must come from [tool.poetry] when [project] is absent")
-	assert.Equal(t, "poetry-only", metadata.LanguageSpecific["package_name"])
+	assert.Equal(t, "poetry_only", metadata.LanguageSpecific["package_name"])
 	assert.Equal(t, "0.1.0", metadata.Version)
 }
 
@@ -867,7 +867,7 @@ func TestLegacy_PoetryNameYieldsToProject(t *testing.T) {
 	metadata, err := NewExtractor().Extract(tmpDir)
 	require.NoError(t, err)
 	assert.Equal(t, "pep621-name", metadata.Name)
-	assert.Equal(t, "pep621-name", metadata.LanguageSpecific["package_name"])
+	assert.Equal(t, "pep621_name", metadata.LanguageSpecific["package_name"])
 	assert.Equal(t, "2.0.0", metadata.Version)
 }
 

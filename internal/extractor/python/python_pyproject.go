@@ -65,9 +65,7 @@ func (e *Extractor) extractFromPyProject(path string, metadata *extractor.Projec
 	}
 
 	if metadata.Name != "" {
-		// Package name is project name with dashes replaced by underscores
-		packageName := strings.ReplaceAll(metadata.Name, "-", "_")
-		metadata.LanguageSpecific["project_match_package"] = metadata.Name == packageName
+		metadata.LanguageSpecific["project_match_package"] = metadata.Name == distributionName(metadata.Name)
 	}
 
 	return nil
@@ -214,7 +212,7 @@ func applyPyProjectCoreMetadata(metadata *extractor.ProjectMetadata, pyproject P
 // (package name, build backend, keywords, classifiers, versioning type,
 // dependencies) that downstream consumers read from LanguageSpecific.
 func applyPyProjectLanguageSpecific(metadata *extractor.ProjectMetadata, pyproject PyProjectTOML) {
-	metadata.LanguageSpecific["package_name"] = pyproject.Project.Name
+	metadata.LanguageSpecific["package_name"] = distributionName(pyproject.Project.Name)
 	// Store requires_python even if empty (for diagnostics)
 	metadata.LanguageSpecific["requires_python"] = pyproject.Project.RequiresPython
 	metadata.LanguageSpecific["build_backend"] = pyproject.BuildSystem.BuildBackend
@@ -291,7 +289,7 @@ func applyPyProjectToolConfig(metadata *extractor.ProjectMetadata, pyproject PyP
 		metadata.LanguageSpecific["poetry_config"] = true
 		if name, ok := poetry["name"].(string); ok && metadata.Name == "" {
 			metadata.Name = name
-			metadata.LanguageSpecific["package_name"] = name
+			metadata.LanguageSpecific["package_name"] = distributionName(name)
 		}
 		if version, ok := poetry["version"].(string); ok && metadata.Version == "" {
 			metadata.Version = version

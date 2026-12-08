@@ -282,7 +282,7 @@ All project types provide these standardized outputs:
 | Output                    | Description                               |
 | ------------------------- | ----------------------------------------- |
 | `python_version`          | Python interpreter version                |
-| `python_package_name`     | Distribution package name                 |
+| `python_package_name`     | Name in wheel and sdist file names        |
 | `python_requires_python`  | Required Python version range             |
 | `python_build_backend`    | Build backend (setuptools, poetry, etc.)  |
 | `python_metadata_source`  | Source file (pyproject.toml, etc.)        |
@@ -290,6 +290,13 @@ All project types provide these standardized outputs:
 | `python_dependencies`     | Runtime dependencies                      |
 | `python_versioning_type`  | `static` or `dynamic`                     |
 | `python_dynamic_provider` | Provider of a dynamic version (see below) |
+
+`python_package_name` is the project name as the file names of its
+wheels and source distributions spell it: lower case, with each run of
+dashes, underscores and dots replaced by one underscore, so
+`python-nss-ng` gives `python_nss_ng`. `project_name` holds the name as
+declared. Neither is the import package, which a project may name as
+it likes.
 
 One file supplies a Python project's metadata, and
 `python_metadata_source` names it: `pyproject.toml` when it names the
