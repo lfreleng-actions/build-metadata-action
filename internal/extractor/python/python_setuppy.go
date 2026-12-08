@@ -40,7 +40,7 @@ func (e *Extractor) extractFromSetupPy(path string, metadata *extractor.ProjectM
 	}
 
 	// Python-specific
-	metadata.LanguageSpecific["package_name"] = metadata.Name
+	metadata.LanguageSpecific["package_name"] = distributionName(metadata.Name)
 	metadata.LanguageSpecific["metadata_source"] = "setup.py"
 
 	// Surface install_requires when declared inline, so the Extract()
@@ -86,10 +86,7 @@ func (e *Extractor) extractFromSetupPy(path string, metadata *extractor.ProjectM
 
 	// Compare project name and package name
 	if metadata.Name != "" {
-		// Package name is project name with dashes replaced by underscores
-		packageName := strings.ReplaceAll(metadata.Name, "-", "_")
-		projectMatchPackage := metadata.Name == packageName
-		metadata.LanguageSpecific["project_match_package"] = projectMatchPackage
+		metadata.LanguageSpecific["project_match_package"] = metadata.Name == distributionName(metadata.Name)
 	}
 
 	return nil

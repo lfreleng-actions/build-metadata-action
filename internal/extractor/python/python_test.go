@@ -103,7 +103,7 @@ build-backend = "setuptools.build_meta"
 	assert.Contains(t, metadata.Authors, "Jane Smith")
 
 	// Language-specific metadata
-	assert.Equal(t, "example-package", metadata.LanguageSpecific["package_name"])
+	assert.Equal(t, "example_package", metadata.LanguageSpecific["package_name"])
 	assert.Equal(t, ">=3.8", metadata.LanguageSpecific["requires_python"])
 	assert.Equal(t, "setuptools.build_meta", metadata.LanguageSpecific["build_backend"])
 	assert.Equal(t, "pyproject.toml", metadata.LanguageSpecific["metadata_source"])
@@ -164,7 +164,7 @@ build-backend = "pdm.backend"
 	assert.Equal(t, "Sample Python project used for testing actions", metadata.Description)
 
 	// Language-specific metadata
-	assert.Equal(t, "lfreleng-test-python-project", metadata.LanguageSpecific["package_name"])
+	assert.Equal(t, "lfreleng_test_python_project", metadata.LanguageSpecific["package_name"])
 	assert.Equal(t, "<3.13,>=3.11", metadata.LanguageSpecific["requires_python"])
 	assert.Equal(t, "pdm.backend", metadata.LanguageSpecific["build_backend"])
 

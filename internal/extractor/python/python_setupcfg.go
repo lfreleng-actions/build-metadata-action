@@ -73,9 +73,7 @@ func (e *Extractor) extractFromSetupCfg(path string, metadata *extractor.Project
 	applySetupCfgVersioning(metadata, cfg)
 
 	if metadata.Name != "" {
-		packageName := strings.ReplaceAll(metadata.Name, "-", "_")
-		projectMatchPackage := metadata.Name == packageName
-		metadata.LanguageSpecific["project_match_package"] = projectMatchPackage
+		metadata.LanguageSpecific["project_match_package"] = metadata.Name == distributionName(metadata.Name)
 	}
 
 	return nil
@@ -126,7 +124,7 @@ func applySetupCfgCoreMetadata(metadata *extractor.ProjectMetadata, cfg map[stri
 		}
 	}
 
-	metadata.LanguageSpecific["package_name"] = metadata.Name
+	metadata.LanguageSpecific["package_name"] = distributionName(metadata.Name)
 
 	// Classifiers are multi-line by convention; the parser splits them
 	// into one line per entry already.
