@@ -122,6 +122,11 @@ func TestRemoveComments(t *testing.T) {
 }`,
 		},
 		{
+			name:     "block comment markers in strings",
+			input:    `{"include": ["src/**/*.ts"], "comment": "/*"}`,
+			expected: `{"include": ["src/**/*.ts"], "comment": "/*"}`,
+		},
+		{
 			name: "empty lines preserved",
 			input: `{
   "key": "value",
@@ -241,6 +246,11 @@ func TestStripTrailingCommas(t *testing.T) {
 			name:     "comma not at end",
 			input:    `{"key": "value", "other": "data"}`,
 			expected: `{"key": "value", "other": "data"}`,
+		},
+		{
+			name:     "trailing comma marker in string",
+			input:    `{"a": ",}"}`,
+			expected: `{"a": ",}"}`,
 		},
 	}
 

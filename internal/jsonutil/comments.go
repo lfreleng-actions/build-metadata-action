@@ -6,10 +6,7 @@
 // (common in JavaScript/TypeScript tooling configurations).
 package jsonutil
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // RemoveComments removes // and /* */ style comments from JSON content.
 // This is useful for parsing configuration files from the JavaScript ecosystem
@@ -24,79 +21,74 @@ import (
 //   - Preserves strings containing // or /* that aren't actual comments
 //   - Preserves line structure (empty lines maintained for better error messages)
 func RemoveComments(jsonStr string) string {
-	lines := strings.Split(jsonStr, "\n")
-	result := make([]string, 0, len(lines))
+	result := make([]byte, 0, len(jsonStr))
+	inString, escaped, inBlockComment := false, false, false
 
-	inBlockComment := false
-
-	for _, line := range lines {
-		processedLine := line
-		hadContent := len(strings.TrimSpace(line)) > 0
-
-		// Handle line comments first (before block comments)
-		// But only if not in a block comment
-		if !inBlockComment {
-			// Find // that's not inside a string
-			lineCommentIdx := findLineCommentOutsideString(processedLine)
-			if lineCommentIdx >= 0 {
-				processedLine = strings.TrimRight(processedLine[:lineCommentIdx], " \t")
+	for i := 0; i < len(jsonStr); {
+		if inBlockComment {
+			switch {
+			case strings.HasPrefix(jsonStr[i:], "*/"):
+				i += 2
+				inBlockComment = false
+			case jsonStr[i] == '\n':
+				result = append(result, '\n')
+				i++
+			default:
+				i++
 			}
+			continue
 		}
 
-		for {
-			if inBlockComment {
-				// Look for end of block comment
-				if endIdx := strings.Index(processedLine, "*/"); endIdx >= 0 {
-					processedLine = processedLine[endIdx+2:]
-					inBlockComment = false
-					// Continue processing the rest of the line
-					continue
-				} else {
-					// Still in block comment, skip entire line but preserve it as empty
-					processedLine = ""
-					break
-				}
-			} else {
-				// Look for start of block comment
-				if startIdx := strings.Index(processedLine, "/*"); startIdx >= 0 {
-					// Check if there's a closing */ on the same line
-					if endIdx := strings.Index(processedLine[startIdx:], "*/"); endIdx >= 0 {
-						// Single-line block comment: remove the comment but keep the rest
-						before := processedLine[:startIdx]
-						after := processedLine[startIdx+endIdx+2:]
-						processedLine = before + after
-						// Continue processing in case there are more comments
-						continue
-					} else {
-						// Multi-line block comment starts here
-						processedLine = processedLine[:startIdx]
-						inBlockComment = true
-						break
-					}
-				} else {
-					// No block comment found, we're done with this line
+		if inString {
+			c := jsonStr[i]
+			result = append(result, c)
+			i++
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+
+		switch {
+		case jsonStr[i] == '"':
+			inString = true
+			result = append(result, jsonStr[i])
+			i++
+		case strings.HasPrefix(jsonStr[i:], "//"):
+			for len(result) > 0 && (result[len(result)-1] == ' ' || result[len(result)-1] == '\t') {
+				result = result[:len(result)-1]
+			}
+			for i < len(jsonStr) && jsonStr[i] != '\n' {
+				i++
+			}
+		case strings.HasPrefix(jsonStr[i:], "/*"):
+			lineStart := len(result)
+			for lineStart > 0 && result[lineStart-1] != '\n' {
+				lineStart--
+			}
+			onlyIndent := true
+			for _, c := range result[lineStart:] {
+				if c != ' ' && c != '\t' {
+					onlyIndent = false
 					break
 				}
 			}
-		}
-
-		// Preserve lines in one of three cases:
-		// 1. Line still has content after processing
-		// 2. Line was originally empty (preserve empty lines in source)
-		// 3. Line had content but is now empty due to comment removal (preserve structure)
-		if len(strings.TrimSpace(processedLine)) > 0 {
-			// Case 1: Has content - preserve as-is
-			result = append(result, processedLine)
-		} else if hadContent {
-			// Case 3: Had content, now empty - preserve as truly empty (not whitespace)
-			result = append(result, "")
-		} else {
-			// Case 2: Was originally empty - preserve as-is
-			result = append(result, processedLine)
+			if onlyIndent {
+				result = result[:lineStart]
+			}
+			i += 2
+			inBlockComment = true
+		default:
+			result = append(result, jsonStr[i])
+			i++
 		}
 	}
 
-	return strings.Join(result, "\n")
+	return string(result)
 }
 
 // findLineCommentOutsideString finds the index of // that's not inside a string.
@@ -123,7 +115,6 @@ func findLineCommentOutsideString(line string) int {
 			continue
 		}
 
-		// Only check for // when not inside a string
 		if !inString && i < len(line)-1 && line[i] == '/' && line[i+1] == '/' {
 			return i
 		}
@@ -138,6 +129,41 @@ func findLineCommentOutsideString(line string) int {
 // Note: This is a basic implementation and may not handle all edge cases.
 // For complex JSON5 parsing, consider using a dedicated JSON5 parser library.
 func StripTrailingCommas(jsonStr string) string {
-	re := regexp.MustCompile(`,(\s*[}\]])`)
-	return re.ReplaceAllString(jsonStr, "$1")
+	result := make([]byte, 0, len(jsonStr))
+	inString, escaped := false, false
+
+	for i := 0; i < len(jsonStr); i++ {
+		c := jsonStr[i]
+		if inString {
+			result = append(result, c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+
+		if c == '"' {
+			inString = true
+			result = append(result, c)
+			continue
+		}
+		if c != ',' {
+			result = append(result, c)
+			continue
+		}
+
+		next := i + 1
+		for next < len(jsonStr) && (jsonStr[next] == ' ' || jsonStr[next] == '\t' || jsonStr[next] == '\n' || jsonStr[next] == '\r') {
+			next++
+		}
+		if next == len(jsonStr) || (jsonStr[next] != '}' && jsonStr[next] != ']') {
+			result = append(result, c)
+		}
+	}
+
+	return string(result)
 }
