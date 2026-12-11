@@ -122,9 +122,14 @@ func TestRemoveComments(t *testing.T) {
 }`,
 		},
 		{
-			name:     "block comment markers in strings",
-			input:    `{"include": ["src/**/*.ts"], "comment": "/*"}`,
-			expected: `{"include": ["src/**/*.ts"], "comment": "/*"}`,
+			name:     "glob containing comment marker",
+			input:    `{"include": ["src/**/*.ts"]}`,
+			expected: `{"include": ["src/**/*.ts"]}`,
+		},
+		{
+			name:     "block comment marker in string",
+			input:    `{"a": "/*"}`,
+			expected: `{"a": "/*"}`,
 		},
 		{
 			name: "empty lines preserved",
