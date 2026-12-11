@@ -23,6 +23,8 @@ import "strings"
 func RemoveComments(jsonStr string) string {
 	result := make([]byte, 0, len(jsonStr))
 	inString, escaped, inBlockComment := false, false, false
+	lineStart := 0
+	lineHasBlockComment := false
 
 	for i := 0; i < len(jsonStr); {
 		if inBlockComment {
@@ -31,8 +33,10 @@ func RemoveComments(jsonStr string) string {
 				i += 2
 				inBlockComment = false
 			case jsonStr[i] == '\n':
+				result = trimCommentOnlyLine(result, lineStart)
 				result = append(result, '\n')
 				i++
+				lineStart = len(result)
 			default:
 				i++
 			}
@@ -43,6 +47,11 @@ func RemoveComments(jsonStr string) string {
 			c := jsonStr[i]
 			result = append(result, c)
 			i++
+			if c == '\n' {
+				lineStart = len(result)
+				lineHasBlockComment = false
+				continue
+			}
 			if escaped {
 				escaped = false
 			} else if c == '\\' {
@@ -66,29 +75,36 @@ func RemoveComments(jsonStr string) string {
 				i++
 			}
 		case strings.HasPrefix(jsonStr[i:], "/*"):
-			lineStart := len(result)
-			for lineStart > 0 && result[lineStart-1] != '\n' {
-				lineStart--
-			}
-			onlyIndent := true
-			for _, c := range result[lineStart:] {
-				if c != ' ' && c != '\t' {
-					onlyIndent = false
-					break
-				}
-			}
-			if onlyIndent {
-				result = result[:lineStart]
-			}
 			i += 2
 			inBlockComment = true
+			lineHasBlockComment = true
+		case jsonStr[i] == '\n':
+			if lineHasBlockComment {
+				result = trimCommentOnlyLine(result, lineStart)
+			}
+			result = append(result, jsonStr[i])
+			i++
+			lineStart = len(result)
+			lineHasBlockComment = false
 		default:
 			result = append(result, jsonStr[i])
 			i++
 		}
 	}
 
+	if lineHasBlockComment {
+		result = trimCommentOnlyLine(result, lineStart)
+	}
 	return string(result)
+}
+
+func trimCommentOnlyLine(line []byte, start int) []byte {
+	for _, c := range line[start:] {
+		if c != ' ' && c != '\t' {
+			return line
+		}
+	}
+	return line[:start]
 }
 
 // findLineCommentOutsideString finds the index of // that's not inside a string.

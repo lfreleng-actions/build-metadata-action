@@ -65,6 +65,15 @@ func TestRemoveComments(t *testing.T) {
 }`,
 		},
 		{
+			name: "block comment before indented content",
+			input: `{
+  /* inline comment */ "key": "value"
+}`,
+			expected: `{
+   "key": "value"
+}`,
+		},
+		{
 			name: "multiple single-line block comments",
 			input: `{
   "key": /* comment1 */ "value", /* comment2 */ "end"
