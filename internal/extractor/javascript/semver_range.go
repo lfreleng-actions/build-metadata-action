@@ -17,6 +17,7 @@ type majorRange struct {
 }
 
 const anyMajor = math.MaxInt
+const maxSafeSemverNumber = 9007199254740991
 
 // semver is a release version: major, minor and patch.
 type semver [3]int
@@ -253,7 +254,7 @@ func parsePartialVersion(text string) ([]int, bool) {
 			break
 		}
 		number, err := strconv.Atoi(part)
-		if err != nil {
+		if err != nil || number > maxSafeSemverNumber {
 			return nil, false
 		}
 		numbers = append(numbers, number)

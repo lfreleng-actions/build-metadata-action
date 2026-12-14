@@ -65,6 +65,15 @@ func TestRemoveComments(t *testing.T) {
 }`,
 		},
 		{
+			name: "block comment before indented content",
+			input: `{
+  /* inline comment */ "key": "value"
+}`,
+			expected: `{
+   "key": "value"
+}`,
+		},
+		{
 			name: "multiple single-line block comments",
 			input: `{
   "key": /* comment1 */ "value", /* comment2 */ "end"
@@ -120,6 +129,16 @@ func TestRemoveComments(t *testing.T) {
   "url": "https://example.com",
   "path": "some/path/here"
 }`,
+		},
+		{
+			name:     "glob containing comment marker",
+			input:    `{"include": ["src/**/*.ts"]}`,
+			expected: `{"include": ["src/**/*.ts"]}`,
+		},
+		{
+			name:     "block comment marker in string",
+			input:    `{"a": "/*"}`,
+			expected: `{"a": "/*"}`,
 		},
 		{
 			name: "empty lines preserved",
@@ -241,6 +260,11 @@ func TestStripTrailingCommas(t *testing.T) {
 			name:     "comma not at end",
 			input:    `{"key": "value", "other": "data"}`,
 			expected: `{"key": "value", "other": "data"}`,
+		},
+		{
+			name:     "trailing comma marker in string",
+			input:    `{"a": ",}"}`,
+			expected: `{"a": ",}"}`,
 		},
 	}
 

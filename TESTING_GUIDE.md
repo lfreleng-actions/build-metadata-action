@@ -23,6 +23,17 @@ go mod tidy
 
 ## Running Tests
 
+### Fuzz Tests
+
+The JSON comment, Gradle script version, and npm semver range parsers have
+Go fuzz targets. Run an individual target for 60 seconds with:
+
+```bash
+go test -run '^$' -fuzz '^FuzzJSONComments$' -fuzztime 60s ./internal/jsonutil
+go test -run '^$' -fuzz '^FuzzGradleScriptVersion$' -fuzztime 60s ./internal/extractor/java
+go test -run '^$' -fuzz '^FuzzAdmittedMajors$' -fuzztime 60s ./internal/extractor/javascript
+```
+
 ### Run All Tests
 
 ```bash
