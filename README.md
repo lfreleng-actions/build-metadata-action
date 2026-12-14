@@ -1170,25 +1170,42 @@ Tests run in parallel using GitHub Actions matrix strategy for speed.
 
 ### Container Image
 
-Each change to the binary that reaches `main` publishes it as a
-container image, named by the commit that built it:
+Each release publishes the binary as a container image, named by the
+release version without its leading `v`:
 
 ```text
-ghcr.io/lfreleng-actions/build-metadata-action:sha-<commit>
+ghcr.io/lfreleng-actions/build-metadata-action:<version>
 ```
 
 The image holds the statically linked binary at `/build-metadata`, for
 `linux/amd64` and `linux/arm64`, and nothing else: no shell, no git and
 no CA certificates. It carries the binary to a runner, which copies it
-out and runs it there. `.github/workflows/image.yaml` builds the image
-on every pull request that touches the binary, publishes it from `main`
-and attaches a build provenance attestation:
+out and runs it there.
+
+`.github/workflows/release.yaml` calls the organisation's tag-driven
+container lane in
+[docker-workflows](https://github.com/lfreleng-actions/docker-workflows).
+On a tag push it builds the image, pushes it, signs it with cosign,
+attests its build provenance, generates its SBOM, scans it with Grype
+and runs `.github/scripts/image-smoke-test.sh` against it. The lane
+publishes the release when those steps pass. Two builds of one commit
+give one digest, so a release run again cannot move its tag.
+`.github/workflows/image.yaml` builds both platforms on each pull
+request that touches the binary, and publishes nothing.
+
+The signer of the signature and the provenance is the docker-workflows
+release lane, so verification names it:
 
 ```bash
 gh attestation verify \
   oci://ghcr.io/lfreleng-actions/build-metadata-action@sha256:<digest> \
-  --repo lfreleng-actions/build-metadata-action
+  --owner lfreleng-actions \
+  --signer-workflow \
+  lfreleng-actions/docker-workflows/.github/workflows/build-test-release.yaml
 ```
+
+Images tagged `sha-<commit>` came from an earlier workflow that
+published from `main`; no new ones appear.
 
 The action does not fetch the image yet: `action.yaml` still compiles
 the binary on each call.

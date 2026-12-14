@@ -2,27 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The Linux Foundation
 
-# Builds the build-metadata binary into a container image.
+# Builds the build-metadata binary into a container image, for both
+# platforms, and runs the binary it holds. Publishing belongs to the
+# release: release.yaml builds, signs and pushes the image on a tag
+# push. This workflow publishes nothing.
 #
-# A pull request builds the image for both platforms and runs the
-# binary it holds. A push to main does the same and then publishes the
-# image to GHCR, named by the commit it was built from, with a build
-# provenance attestation. Nothing is published from a pull request.
+# The docker-workflows pull request lane builds the runner's platform
+# alone; this one builds both, since a release builds both.
 name: 'Image 📦'
 
 # yamllint disable-line rule:truthy
 on:
   workflow_dispatch:
-  push:
-    branches: ['main']
-    paths:
-      - 'cmd/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - '.github/workflows/image.yaml'
   pull_request:
     branches: ['main']
     paths:
@@ -32,13 +23,13 @@ on:
       - 'go.sum'
       - 'Dockerfile'
       - '.dockerignore'
+      - '.github/scripts/image-smoke-test.sh'
       - '.github/workflows/image.yaml'
+      - '.github/workflows/release.yaml'
 
-# One run per ref. A newer pull request push supersedes an older one; a
-# publish from main is never cancelled part-way.
 concurrency:
   group: '${{ github.workflow }}-${{ github.ref }}'
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions: {}
 
@@ -50,10 +41,19 @@ jobs:
       contents: read
     timeout-minutes: 15
     steps:
-      # yamllint disable-line rule:line-length
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
+      - name: 'Load egress allow-list'
+        # yamllint disable-line rule:line-length
+        uses: lfreleng-actions/harden-runner-block-action@65ff87957e1cac2de3203a85dbb07c31810321cb  # v0.16.4
         with:
-          egress-policy: audit
+          # yamllint disable-line rule:line-length
+          config: 'lfreleng-actions//.github/harden-runner/lfreleng-actions/allow_list.txt@92d676d006ece545f46a3ce022d13c5da01e36a7'  # v0.23.3
+      - name: 'Harden runner'
+        # yamllint disable-line rule:line-length
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
+        with:
+          egress-policy: 'block'
+          allowed-endpoints: >
+            ${{ env.CONNECTION_ALLOW_LIST }}
 
       - name: 'Checkout repository'
         # yamllint disable-line rule:line-length
@@ -62,168 +62,66 @@ jobs:
           persist-credentials: false
 
       # The build stage cross-compiles and the final stage runs nothing,
-      # so the arm64 image builds on this runner without emulation.
+      # so the arm64 image builds on this runner without emulation. The
+      # images build as the release lane builds them: SOURCE_DATE_EPOCH=0
+      # is the build argument release.yaml passes, and the lane turns off
+      # BuildKit's own provenance and SBOM, which would add entries that
+      # differ on every build.
       - name: 'Build the image for both platforms'
         shell: bash
         run: |
           # Build the image for both platforms
           for arch in amd64 arm64; do
             docker build --platform "linux/${arch}" \
+              --provenance=false --sbom=false \
+              --build-arg SOURCE_DATE_EPOCH=0 \
               --tag "build-metadata:${arch}" .
           done
 
-      # The action will run the binary on the runner, not in a
-      # container, so that is how it is tried here: copied out of the
-      # image built for this runner's architecture, and run on this
-      # repository.
-      - name: 'Run the binary from the image'
+      # A release run again must not move its tag, so a second build of
+      # this commit, from nothing, has to give the same image
+      - name: 'Rebuild and compare'
         shell: bash
-        env:
-          INPUT_PATH_PREFIX: '.'
-          INPUT_INCLUDE_ENVIRONMENT: 'false'
-          INPUT_ARTIFACT_UPLOAD: 'false'
         run: |
-          # Run the binary from the image
-          arch="$(dpkg --print-architecture)"
-          container="$(docker create "build-metadata:${arch}")"
-          docker cp "${container}:/build-metadata" \
-            "${RUNNER_TEMP}/build-metadata"
-          docker rm "${container}" > /dev/null
-
-          # Each architecture's file must be a static binary for it
-          for other in amd64 arm64; do
-            binary="${RUNNER_TEMP}/build-metadata-${other}"
-            container="$(docker create "build-metadata:${other}")"
-            docker cp "${container}:/build-metadata" "${binary}"
-            docker rm "${container}" > /dev/null
-            description="$(file --brief "${binary}")"
-            echo "linux/${other}: ${description}"
-            case "${other}" in
-              amd64) machine='x86-64' ;;
-              arm64) machine='ARM aarch64' ;;
-            esac
-            if [[ "${description}" != *"${machine}"* ]] ||
-               [[ "${description}" != *'statically linked'* ]]; then
-              echo "::error::the linux/${other} image does not hold a" \
-                "static ${machine} binary"
-              exit 1
-            fi
-          done
-
-          outputs="$(mktemp)"
-          GITHUB_OUTPUT="${outputs}" "${RUNNER_TEMP}/build-metadata"
-
-          # An output is written as a name, its value and a delimiter,
-          # on three lines
-          read_output() {
-            grep --after-context=1 "^${1}<<" "${outputs}" | sed -n '2p'
-          }
-          project_type="$(read_output project_type)"
-          success="$(read_output success)"
-          echo "project_type=${project_type} success=${success}"
-          if [ "${project_type}" != 'go-module' ] ||
-             [ "${success}" != 'true' ]; then
-            echo "::error::the binary from the image did not report this" \
-              "repository as a Go module"
+          # Rebuild and compare
+          docker build --no-cache --platform linux/amd64 \
+            --provenance=false --sbom=false \
+            --build-arg SOURCE_DATE_EPOCH=0 \
+            --tag build-metadata:amd64-again .
+          first="$(docker image inspect --format '{{.Id}}' \
+            build-metadata:amd64)"
+          second="$(docker image inspect --format '{{.Id}}' \
+            build-metadata:amd64-again)"
+          echo "first build:  ${first}"
+          echo "second build: ${second}"
+          if [ "${first}" != "${second}" ]; then
+            echo "::error::two builds of one commit gave two images"
             exit 1
           fi
 
-  publish:
-    name: 'Publish'
-    needs: build
-    # Never from a pull request, and from main alone when dispatched
-    # yamllint disable-line rule:line-length
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write  # Push the image to GHCR
-      id-token: write  # Sign the provenance attestation
-      attestations: write  # Store the provenance attestation
-    timeout-minutes: 15
-    env:
-      IMAGE: 'ghcr.io/${{ github.repository }}'
-    steps:
-      # yamllint disable-line rule:line-length
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
-        with:
-          egress-policy: audit
-
-      - name: 'Checkout repository'
-        # yamllint disable-line rule:line-length
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      # A multi-platform push needs a BuildKit container builder; the
-      # runner's default builder holds one platform at a time
-      - name: 'Set up Docker Buildx'
-        # yamllint disable-line rule:line-length
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-
-      - name: 'Login to GHCR'
-        # yamllint disable-line rule:line-length
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # The tag names the commit the binary was built from. A consumer
-      # pins the digest this step reports, never the tag. BuildKit's own
-      # provenance and SBOM manifests stay off: they would add entries
-      # of no platform to the image index, and the next step attests
-      # the build instead.
-      - name: 'Build and push the image'
-        id: push
-        # yamllint disable-line rule:line-length
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: false
-          sbom: false
-          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
-          # yamllint disable rule:line-length
-          labels: |
-            org.opencontainers.image.title=build-metadata
-            org.opencontainers.image.description=The build-metadata-action binary
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.licenses=Apache-2.0
-          # yamllint enable rule:line-length
-
-      - name: 'Attest build provenance'
-        env:
-          # Node's default 16 KB response header limit overflows against
-          # some OCI registries on the push-to-registry path
-          # (actions/attest-build-provenance#687)
-          NODE_OPTIONS: '--max-http-header-size=32768'
-        # yamllint disable-line rule:line-length
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
-
-      - name: 'Report the image'
+      - name: 'Run the binary from each image'
         shell: bash
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          # Report the image
-          {
-            echo '## Image published'
-            echo ''
-            echo "- Reference: \`${IMAGE}@${DIGEST}\`"
-            echo "- Tag: \`sha-${GITHUB_SHA}\`"
-            echo "- Platforms: \`linux/amd64\`, \`linux/arm64\`"
-            echo ''
-            echo 'Verify its provenance with:'
-            echo ''
-            echo '```bash'
-            echo "gh attestation verify oci://${IMAGE}@${DIGEST} \\"
-            echo "  --repo ${GITHUB_REPOSITORY}"
-            echo '```'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          # Run the binary from each image
+          for arch in amd64 arm64; do
+            container="$(docker create --platform "linux/${arch}" \
+              "build-metadata:${arch}")"
+            docker cp "${container}:/build-metadata" \
+              "${RUNNER_TEMP}/build-metadata-${arch}"
+            docker rm "${container}" > /dev/null
+            description="$(file --brief \
+              "${RUNNER_TEMP}/build-metadata-${arch}")"
+            echo "linux/${arch}: ${description}"
+            case "${arch}" in
+              amd64) machine='x86-64' ;;
+              arm64) machine='ARM aarch64' ;;
+            esac
+            if [[ "${description}" != *"${machine}"* ]]; then
+              echo "::error::the linux/${arch} image does not hold an" \
+                "${machine} binary"
+              exit 1
+            fi
+          done
+          # The runner's own platform can run its binary
+          bash .github/scripts/image-smoke-test.sh \
+            "build-metadata:$(dpkg --print-architecture)"
