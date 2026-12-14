@@ -2,18 +2,22 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The Linux Foundation
 
-# Thin caller for the reusable release workflow in generic-workflows.
+# Thin caller for the organisation's tag-driven container release lane
+# in docker-workflows.
 #
-# Replaces the former "fat" tag-push.yaml, which carried its own copy of
-# the validate-then-promote job graph. The reusable validates the pushed
-# tag against the organisation's release-gating policy, ensures a draft
-# release exists for the tag (creating one if release-drafter has not),
-# and then publishes it.
+# The reusable validates the pushed tag, builds the build-metadata
+# image for linux/amd64 and linux/arm64, pushes it to GHCR as
+# ghcr.io/lfreleng-actions/build-metadata-action:<version> (the tag
+# without its leading v), signs it with cosign, attests its build
+# provenance, lints the Dockerfile, generates its SBOM, scans it with
+# Grype and runs .github/scripts/image-smoke-test.sh against it. Only
+# then does it promote the draft release that release-drafter keeps,
+# with the SBOM and the image digests attached. A release therefore
+# never exists without its image.
 #
-# No `with:` block: this repository adopts the reusable's defaults in
-# full. That covers the release-gating policy and also the runner
-# hardening defaults (egress policy and its allow-list). See the
-# generic-workflows README for every input and its default.
+# The runner hardening defaults (block-mode egress against the
+# organisation allow-list) are the reusable's own. See the
+# docker-workflows README for every input and its default.
 name: 'Release on Tag Push 🚀'
 
 # yamllint disable-line rule:truthy
@@ -25,9 +29,7 @@ on:
 permissions: {}
 
 # Serialise repeated runs for the same tag; never cancel an in-flight
-# release promotion. Distinct tags use distinct groups and proceed
-# independently. This group cannot collide with the reusable's own,
-# which carries a literal workflow-specific prefix.
+# release. Distinct tags use distinct groups and proceed independently.
 concurrency:
   group: '${{ github.workflow }}-${{ github.ref }}'
   cancel-in-progress: false
@@ -35,11 +37,22 @@ concurrency:
 jobs:
   release:
     name: 'Release'
-    # Deleting a tag also fires this push event. The reusable skips its
-    # own jobs on a deletion, but guarding here too keeps the previous
-    # behaviour exactly: no run starts at all.
+    # Deleting a tag also fires this push event
     if: "!github.event.deleted"
     permissions:
-      contents: write  # Promote (publish) the draft release for the tag
+      contents: write  # Create and promote the release, attach assets
+      id-token: write  # OIDC for cosign signing and attestations
+      attestations: write  # Build provenance attestations
+      artifact-metadata: write  # Attestation storage records
+      packages: write  # Push the image to GHCR
     # yamllint disable-line rule:line-length
-    uses: lfreleng-actions/generic-workflows/.github/workflows/release.yaml@7b5720020b61b6aead324badce794089cc2ae208  # v0.8.2
+    uses: lfreleng-actions/docker-workflows/.github/workflows/build-test-release.yaml@e3962bbf8239fc4800dd2d2bdc610b036708adca  # v0.14.0
+    with:
+      # One image, named explicitly: discovery would also find any
+      # Dockerfile a test fixture adds at the top of the tree.
+      # SOURCE_DATE_EPOCH=0 makes the build reproducible (see the
+      # Dockerfile).
+      # yamllint disable-line rule:line-length
+      images: '[{"name":"build-metadata-action","context":".","dockerfile":"Dockerfile","build_args":["SOURCE_DATE_EPOCH=0"]}]'
+      platforms: 'linux/amd64,linux/arm64'
+      test_command: 'bash .github/scripts/image-smoke-test.sh'
