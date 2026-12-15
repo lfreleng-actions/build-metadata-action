@@ -97,8 +97,15 @@ func TestEveryInputReachesTheBinary(t *testing.T) {
 	}
 
 	forwarded := forwardedByExtractStep(t, action)
+	// This input controls the composite action rather than the Go process.
+	actionOnlyInputs := map[string]bool{
+		"use_published_binary": true,
+	}
 
 	for input := range action.Inputs {
+		if actionOnlyInputs[input] {
+			continue
+		}
 		want := "INPUT_" + strings.ToUpper(input)
 		if !forwarded[want] {
 			t.Errorf("input %q is declared but never forwarded; add %s to the %s step env",

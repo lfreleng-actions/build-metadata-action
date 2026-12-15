@@ -191,6 +191,7 @@ Generate output in one or more formats simultaneously (comma, space, or newline-
 | `include_environment`  | No       | `true`           | Include environment metadata                                                                                                                                           |
 | `use_version_extract`  | No       | `true`           | Use version-extract-action for version detection                                                                                                                       |
 | `verbose`              | No       | `false`          | Enable verbose output                                                                                                                                                  |
+| `use_published_binary` | No       | `true`           | On Linux, run the binary this commit's release published, once verified, instead of compiling. See [Container Image](#container-image).                                |
 | `artifact_upload`      | No       | `true`           | Upload gathered metadata as workflow artifacts                                                                                                                         |
 | `artifact_name_prefix` | No       | `build-metadata` | Custom prefix for artifact names                                                                                                                                       |
 | `artifact_formats`     | No       | `json`           | Formats to upload as artifacts. Can be comma-separated, space-separated, or newline-separated (e.g., `json`, `yaml`, or `json,yaml`).                                  |
@@ -1207,8 +1208,29 @@ gh attestation verify \
 Images tagged `sha-<commit>` came from an earlier workflow that
 published from `main`; no new ones appear.
 
-The action does not fetch the image yet: `action.yaml` still compiles
-the binary on each call.
+#### How the action uses it
+
+A caller pins the action to a commit. When that commit is a release
+and the runner is Linux (x64 or arm64), the action runs the release's
+binary instead of compiling one, which saves setting up Go and the
+20 to 30 seconds a build takes. `scripts/fetch-binary.sh`:
+
+1. reads the pinned commit from the directory the runner downloads the
+   action to, and finds the release tag on it;
+2. verifies the image of that release with `gh attestation verify`:
+   built by the docker-workflows release lane, on a GitHub-hosted
+   runner, from that same commit;
+3. downloads the binary for the runner's architecture from the
+   registry, checking every digest from the verified image to the
+   binary.
+
+The action compiles the binary, as it always has, when the commit is
+no release, on any other runner, or when a tool, the token or the
+network is missing; a verification that fails also falls back to
+compiling, with a warning. Set `use_published_binary: false` to always
+compile. A caller in block mode needs `ghcr.io`, `github.com`,
+`api.github.com`, `*.githubusercontent.com`, `*.sigstore.dev` and
+`tuf-repo.github.com` on its allow-list, as the organisation list has.
 
 ## Contributing
 

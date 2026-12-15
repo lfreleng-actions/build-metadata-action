@@ -1,0 +1,134 @@
+---
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Linux Foundation
+
+# Tests scripts/fetch-binary.sh, which action.yaml runs to use the
+# binary a release published instead of compiling one. A pull request
+# is no release, so the action's own tests only ever compile; this
+# workflow points the script at the latest release instead, on both
+# runner architectures, and checks the binary it fetches.
+name: 'Published Binary 📥'
+
+# yamllint disable-line rule:truthy
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ['main']
+    paths:
+      - 'action.yaml'
+      - 'scripts/fetch-binary.sh'
+      - '.github/workflows/published-binary.yaml'
+
+concurrency:
+  group: '${{ github.workflow }}-${{ github.ref }}'
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  fetch:
+    name: 'Fetch (${{ matrix.runner }})'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ['ubuntu-latest', 'ubuntu-24.04-arm']
+    steps:
+      - name: 'Load egress allow-list'
+        # yamllint disable-line rule:line-length
+        uses: lfreleng-actions/harden-runner-block-action@65ff87957e1cac2de3203a85dbb07c31810321cb  # v0.16.4
+        with:
+          # yamllint disable-line rule:line-length
+          config: 'lfreleng-actions//.github/harden-runner/lfreleng-actions/allow_list.txt@92d676d006ece545f46a3ce022d13c5da01e36a7'  # v0.23.3
+          # yamllint disable-line rule:line-length
+          allow_list_summary: ${{ strategy.job-index == 0 && 'true' || 'false' }}
+      - name: 'Harden runner'
+        # yamllint disable-line rule:line-length
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
+        with:
+          egress-policy: 'block'
+          allowed-endpoints: >
+            ${{ env.CONNECTION_ALLOW_LIST }}
+
+      - name: 'Checkout repository'
+        # yamllint disable-line rule:line-length
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The script reads the pinned commit from the directory the runner
+      # downloads an action to: .../_actions/<owner>/<repository>/<ref>
+      - name: 'Fetch the latest release, and refuse a commit that is none'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_COMMIT: >-
+            ${{ github.event_name == 'pull_request' &&
+              github.event.pull_request.head.sha ||
+              '0000000000000000000000000000000000000000' }}
+        run: |
+          # Fetch the latest release, and refuse a commit that is none
+          tag="$(gh release view --repo "${REPOSITORY}" \
+            --json tagName --jq .tagName)"
+          commit="$(gh api "repos/${REPOSITORY}/commits/${tag}" --jq .sha)"
+          version="${tag#v}"
+          image="ghcr.io/${REPOSITORY}"
+          signer_repository=lfreleng-actions/docker-workflows
+          actions="${RUNNER_TEMP}/_actions/lfreleng-actions/build-metadata-action"
+
+          fetch() {  # fetch <commit>; prints the binary path, or nothing
+            outputs="$(mktemp)"
+            ACTION_PATH="${actions}/$1" GITHUB_OUTPUT="${outputs}" \
+              bash scripts/fetch-binary.sh >&2
+            sed -n 's/^binary=//p' "${outputs}"
+          }
+
+          echo "Latest release: ${tag} at ${commit}"
+          binary="$(fetch "${commit}")"
+          if [ -z "${binary}" ]; then
+            echo "::error::no binary fetched for ${tag}"
+            exit 1
+          fi
+          echo "Fetched: $(file --brief "${binary}")"
+
+          # A valid attestation from another repository must not verify.
+          if gh attestation verify "oci://${image}:${version}" \
+            --repo lfreleng-actions/docker-workflows \
+            --source-ref "refs/tags/${tag}" --source-digest "${commit}" \
+            --signer-workflow \
+            "${signer_repository}/.github/workflows/build-test-release.yaml" \
+            --deny-self-hosted-runners --bundle-from-oci; then
+            echo "::error::an attestation from another source repository" \
+              "verified"
+            exit 1
+          fi
+          echo "The attestation is rejected for another source repository"
+
+          outputs="$(mktemp)"
+          GITHUB_OUTPUT="${outputs}" GITHUB_STEP_SUMMARY=/dev/null \
+            INPUT_PATH_PREFIX='.' INPUT_INCLUDE_ENVIRONMENT='false' \
+            INPUT_ARTIFACT_UPLOAD='false' "${binary}"
+          project_type="$(grep --after-context=1 '^project_type<<' \
+            "${outputs}" | sed -n '2p')"
+          if [ "${project_type}" != 'go-module' ]; then
+            echo "::error::the fetched binary reported" \
+              "'${project_type}', not go-module"
+            exit 1
+          fi
+          echo "The fetched binary reports this repository as go-module"
+
+          # The commit under test is no release: nothing is fetched,
+          # and the script still succeeds, so the action compiles
+          outputs="$(mktemp)"
+          ACTION_PATH="${actions}/${HEAD_COMMIT}" GITHUB_OUTPUT="${outputs}" \
+            bash scripts/fetch-binary.sh
+          if [ -n "$(sed -n 's/^binary=//p' "${outputs}")" ]; then
+            echo "::error::a binary was fetched for ${HEAD_COMMIT}," \
+              "which is no release"
+            exit 1
+          fi
+          echo "No binary for ${HEAD_COMMIT}, which is no release"
