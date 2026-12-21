@@ -46,7 +46,7 @@ jobs:
       artifact-metadata: write  # Attestation storage records
       packages: write  # Push the image to GHCR
     # yamllint disable-line rule:line-length
-    uses: lfreleng-actions/docker-workflows/.github/workflows/build-test-release.yaml@e3962bbf8239fc4800dd2d2bdc610b036708adca  # v0.14.0
+    uses: lfreleng-actions/docker-workflows/.github/workflows/build-test-release.yaml@ab4ac2fd261983a2d429c37ce75452b9cd3035a8  # v0.14.1
     with:
       # One image, named explicitly: discovery would also find any
       # Dockerfile a test fixture adds at the top of the tree.
